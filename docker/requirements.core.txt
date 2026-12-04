@@ -5,6 +5,7 @@ uvicorn[standard]
 python-dotenv
 arq
 moviepy
+Pillow
 langchain-openai
 openai
 httpx

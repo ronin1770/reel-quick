@@ -129,6 +129,14 @@ This repository was created to **automate and streamline the reel-creation workf
 
 ---
 
+```bash
+python3 -m backend.scripts.test_video_branding --video ./input.mp4 --watermark-image ./logo.png --channel-name "My Channel" --title "Example Reel" --author "My Channel" --website-url "https://example.com" --instagram-url "https://instagram.com/example" --output-dir ./output_files
+```
+
+```bash
+python3 -m backend.scripts.test_video_branding --image ./input.jpg --watermark-image ./logo.png --channel-name "My Channel" --output-dir ./output_files
+```
+
 ## Easy Startup Commands
 
 For easy start and managing components, we have created systemd services for Linux / Ubuntu / Debian.

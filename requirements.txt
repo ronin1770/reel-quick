@@ -6,6 +6,7 @@ python-dotenv
 arq
 redis
 moviepy
+Pillow
 langchain-openai
 openai
 httpx
