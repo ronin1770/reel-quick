@@ -23,6 +23,7 @@ type LogHistoryResponse = {
 };
 
 const MAX_VISIBLE_LOGS = 500;
+const MAX_INLINE_MESSAGE_LENGTH = 300;
 const levelOptions: Array<LogLevel | "ALL"> = [
   "ALL",
   "DEBUG",
@@ -81,6 +82,78 @@ const levelClassName = (level: LogLevel) => {
   if (level === "INFO") return "text-status-success";
   return "text-soft";
 };
+
+type DisplayLogMessage = {
+  summary: string;
+  rawDetail?: string;
+};
+
+const truncateMessage = (message: string) => {
+  if (message.length <= MAX_INLINE_MESSAGE_LENGTH) return message;
+  return `${message.slice(0, MAX_INLINE_MESSAGE_LENGTH).trimEnd()}...`;
+};
+
+const formatLogMessage = (message: string): DisplayLogMessage => {
+  const documentListMatch = message.match(/^Documents length:\s*(\d+)(?:\r?\n|$)/i);
+  if (documentListMatch) {
+    const documentCount = Number(documentListMatch[1]);
+    return {
+      summary: `Loaded ${documentCount} video ${documentCount === 1 ? "document" : "documents"}`,
+      rawDetail: message,
+    };
+  }
+
+  const firstLine = message.split(/\r?\n/, 1)[0].trim();
+  const summary = truncateMessage(firstLine || message.trim() || "Empty log message");
+  const shouldCollapse = message.includes("\n") || message.length > MAX_INLINE_MESSAGE_LENGTH;
+
+  return {
+    summary,
+    rawDetail: shouldCollapse ? message : undefined,
+  };
+};
+
+function LogEventRow({ event }: { event: LogEvent }) {
+  const displayMessage = formatLogMessage(event.message);
+
+  return (
+    <article className="min-w-0 px-6 py-4 sm:px-7">
+      <div className="flex flex-wrap items-center gap-x-3 gap-y-1 text-xs font-semibold uppercase tracking-[0.14em]">
+        <span className="text-soft" title={event.timestamp}>
+          {formatTimestamp(event.timestamp)}
+        </span>
+        <span className={levelClassName(event.level)}>{event.level}</span>
+        <span className="text-muted">{formatService(event.service)}</span>
+        {event.video_id ? (
+          <span className="break-all text-soft">Video {event.video_id}</span>
+        ) : null}
+        {event.job_id ? <span className="break-all text-soft">Job {event.job_id}</span> : null}
+      </div>
+
+      <p className="mt-2 [overflow-wrap:anywhere] text-sm text-high">
+        {displayMessage.summary}
+      </p>
+
+      {displayMessage.rawDetail ? (
+        <details className="surface-subtle mt-3 min-w-0 rounded-xl p-3 text-xs text-muted">
+          <summary className="cursor-pointer font-semibold text-high">Show raw log details</summary>
+          <pre className="mt-3 max-h-80 max-w-full overflow-auto whitespace-pre-wrap [overflow-wrap:anywhere] font-mono text-xs">
+            {displayMessage.rawDetail}
+          </pre>
+        </details>
+      ) : null}
+
+      {event.exception ? (
+        <details className="surface-subtle mt-3 min-w-0 rounded-xl p-3 text-xs text-status-error">
+          <summary className="cursor-pointer font-semibold">Show exception details</summary>
+          <pre className="mt-3 max-h-80 max-w-full overflow-auto whitespace-pre-wrap [overflow-wrap:anywhere] font-mono text-xs">
+            {event.exception}
+          </pre>
+        </details>
+      ) : null}
+    </article>
+  );
+}
 
 export default function WorkerControlPanel() {
   const [logs, setLogs] = useState<LogEvent[]>([]);
@@ -230,24 +303,7 @@ export default function WorkerControlPanel() {
         ) : (
           <div className="divide-y divide-[var(--stroke-soft)]">
             {filteredLogs.map((event) => (
-              <article className="px-6 py-4 sm:px-7" key={event.id}>
-                <div className="flex flex-wrap items-center gap-x-3 gap-y-1 text-xs font-semibold uppercase tracking-[0.14em]">
-                  <span className="text-soft">{formatTimestamp(event.timestamp)}</span>
-                  <span className={levelClassName(event.level)}>{event.level}</span>
-                  <span className="text-muted">{formatService(event.service)}</span>
-                  {event.video_id ? <span className="text-soft">Video {event.video_id}</span> : null}
-                  {event.job_id ? <span className="text-soft">Job {event.job_id}</span> : null}
-                </div>
-                <p className="mt-2 whitespace-pre-wrap text-sm text-high">{event.message}</p>
-                {event.exception ? (
-                  <details className="surface-subtle mt-3 rounded-xl p-3 text-xs text-status-error">
-                    <summary className="cursor-pointer font-semibold">Show exception details</summary>
-                    <pre className="mt-3 max-h-80 overflow-auto whitespace-pre-wrap font-mono text-xs">
-                      {event.exception}
-                    </pre>
-                  </details>
-                ) : null}
-              </article>
+              <LogEventRow event={event} key={event.id} />
             ))}
           </div>
         )}
