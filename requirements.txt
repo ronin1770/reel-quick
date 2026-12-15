@@ -10,10 +10,13 @@ Pillow
 langchain-openai
 openai
 httpx
-soundfile
+soundfile==0.13.1
+numpy==1.26.4
+deepfilternet==0.5.6
+deepfilterlib==0.5.6
 qwen-tts
 
---extra-index-url https://download.pytorch.org/whl/cu121
-torch
-torchvision
-torchaudio
+--extra-index-url https://download.pytorch.org/whl/cpu
+torch==2.2.2+cpu
+torchvision==0.17.2+cpu
+torchaudio==2.2.2+cpu

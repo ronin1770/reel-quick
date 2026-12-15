@@ -100,6 +100,21 @@ PY"]
     <<: *backend-common
     command: ["python", "-m", "arq", "backend.workers.text_overlay_worker.WorkerSettings"]
 
+  worker-audio-denoise:
+    <<: *backend-common
+    command: ["python", "-m", "arq", "backend.workers.audio_denoise.WorkerSettings"]
+    deploy:
+      replicas: 1
+    environment:
+      PYTHONUNBUFFERED: "1"
+      TZ: Asia/Karachi
+      MONGODB_URI: mongodb://mongo:27017
+      REDIS_URL: redis://redis:6379/1
+      OUTPUT_FILES_LOCATION: /app/outputs
+      UPLOAD_FILES_LOCATION: /app/video_files
+      AUDIO_DENOISE_MAX_CONCURRENT_JOBS: "1"
+      AUDIO_DENOISE_CPU_THREADS: "1"
+
   worker-voice-cloner:
     build:
       context: ..

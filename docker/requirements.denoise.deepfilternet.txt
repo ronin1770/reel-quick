@@ -1,0 +1,7 @@
+--extra-index-url https://download.pytorch.org/whl/cpu
+torch==2.2.2+cpu
+torchaudio==2.2.2+cpu
+deepfilternet==0.5.6
+deepfilterlib==0.5.6
+numpy==1.26.4
+soundfile==0.13.1

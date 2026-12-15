@@ -45,6 +45,9 @@ pids+=("$!")
 arq backend.workers.sound_designer_worker.WorkerSettings &
 pids+=("$!")
 
+arq backend.workers.audio_denoise.WorkerSettings &
+pids+=("$!")
+
 # Start frontend (Next.js dev server)
 (
   cd "$REPO_ROOT/frontend"

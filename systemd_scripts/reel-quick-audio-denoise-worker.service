@@ -1,0 +1,18 @@
+# Install as /etc/systemd/system/reel-quick-audio-denoise-worker.service
+[Unit]
+Description=Reel Quick Audio Denoise ARQ Worker
+After=network.target reel-quick-backend.service
+
+[Service]
+Type=simple
+User=ronin1770
+WorkingDirectory=/usr/local/development/reel-quick
+Environment="PATH=/usr/local/development/reel-quick/rq_env/bin:/usr/local/sbin:/usr/local/bin:/usr/sbin:/usr/bin"
+Environment="AUDIO_DENOISE_CPU_THREADS=1"
+Environment="AUDIO_DENOISE_MAX_CONCURRENT_JOBS=1"
+ExecStart=/usr/local/development/reel-quick/rq_env/bin/arq backend.workers.audio_denoise.WorkerSettings
+Restart=on-failure
+RestartSec=5
+
+[Install]
+WantedBy=multi-user.target
