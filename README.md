@@ -175,6 +175,16 @@ sudo systemctl restart reel-quick-text-overlay-worker
 systemctl status reel-quick-text-overlay-worker
 ```
 
+### Reel Quick Audio Denoise Worker
+
+Install `systemd_scripts/reel-quick-audio-denoise-worker.service` in `/etc/systemd/system/`, then run:
+
+```bash
+sudo systemctl daemon-reload
+sudo systemctl start reel-quick-audio-denoise-worker
+systemctl status reel-quick-audio-denoise-worker
+```
+
 ## Prerequisite Software Installation
 
 ### Backend Installation
@@ -537,3 +547,7 @@ All API calls are made from `/create_video`:
 - `POST /videos` – create a video record.
 - `POST /video-parts` – create video parts for the reel.
 - `POST /videos/{video_id}/enqueue` – enqueue the video for background processing.
+
+### Uploaded-video audio denoising
+
+Upload a video using `POST /uploads`, then pass its unchanged absolute `file_location` to `POST /videos/audio/denoise` with optional `noise_reduction` (`light`, `standard`, or `strong`). Poll `GET /videos/audio/denoise/{job_id}` and download completed output from `GET /videos/audio/denoise/{job_id}/download`. See [backend documentation](backend/BACKEND_DOCUMENTATION.md) for engine configuration, optional dependencies, model provisioning, and limitations.

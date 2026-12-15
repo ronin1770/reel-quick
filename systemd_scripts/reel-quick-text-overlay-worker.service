@@ -7,10 +7,10 @@ After=network.target reel-quick-backend.service
 [Service]
 Type=simple
 User=ronin1770
-WorkingDirectory=/usr/local/development/reel-quick/reel-quick
-Environment="PATH=/usr/local/development/reel-quick/ig_venv/bin:/usr/local/sbin:/usr/local/bin:/usr/sbin:/usr/bin"
+WorkingDirectory=/usr/local/development/reel-quick
+Environment="PATH=/usr/local/development/reel-quick/rq_env/bin:/usr/local/sbin:/usr/local/bin:/usr/sbin:/usr/bin"
 
-ExecStart=/usr/local/development/reel-quick/ig_venv/bin/arq backend.workers.text_overlay_worker.WorkerSettings
+ExecStart=/usr/local/development/reel-quick/rq_env/bin/arq backend.workers.text_overlay_worker.WorkerSettings
 
 Restart=on-failure
 RestartSec=5

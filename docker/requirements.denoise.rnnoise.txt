@@ -1,0 +1,4 @@
+pyrnnoise==0.4.6
+soundfile==0.13.1
+numpy==1.26.4
+av==17.1.0

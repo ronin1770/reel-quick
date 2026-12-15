@@ -45,6 +45,11 @@ from pymongo import ReturnDocument
 from pymongo.errors import DuplicateKeyError
 
 from backend.db import get_db, init_db
+from backend.models.audio_denoise import AUDIO_DENOISE_COLLECTION, AudioDenoiseRequest, AudioDenoiseQueued
+from backend.objects.audio_denoise.factory import get_engine as get_audio_denoise_engine
+from backend.objects.audio_denoise.service import DenoiseError, resolve_upload, probe as probe_denoise_media, validate_media as validate_denoise_media
+from backend.workers.queue_names import AUDIO_DENOISE_QUEUE_NAME
+from config import AUDIO_DENOISE_ENABLED, AUDIO_DENOISE_ENGINE
 from backend.logger import get_logger
 from backend.system_logging import get_recent_log_events, read_log_events
 from backend.models.available_transition import (
@@ -249,6 +254,10 @@ CONTROL_PANEL_WORKER_LOG_DIR = CONTROL_PANEL_RUNTIME_DIR / "workers"
 CONTROL_PANEL_PID_FILE = CONTROL_PANEL_RUNTIME_DIR / "worker_pids.json"
 
 CONTROL_PANEL_WORKERS: Dict[str, Dict[str, str]] = {
+    "audio_denoise": {
+        "name": "Audio Denoise Worker",
+        "settings_path": "backend.workers.audio_denoise.WorkerSettings",
+    },
     "video_maker": {
         "name": "Video Maker Worker",
         "settings_path": "backend.workers.video_maker.WorkerSettings",
@@ -1749,6 +1758,57 @@ def upload_video_file(file: UploadFile = File(...)) -> Dict[str, Any]:
         "stored_name": stored_name,
         "file_location": str(destination.resolve()),
     }
+
+
+@app.post("/videos/audio/denoise", response_model=AudioDenoiseQueued, status_code=202)
+async def enqueue_audio_denoise(payload: AudioDenoiseRequest) -> Dict[str, Any]:
+    if not AUDIO_DENOISE_ENABLED:
+        raise HTTPException(status_code=503, detail="Audio denoising is disabled")
+    try:
+        source = resolve_upload(payload.input_file_path, UPLOAD_FILES_LOCATION)
+        validate_denoise_media(probe_denoise_media(source))
+        engine = get_audio_denoise_engine(AUDIO_DENOISE_ENGINE)
+        if payload.noise_reduction not in engine.supported_presets:
+            raise DenoiseError("Preset is unsupported by configured engine")
+    except (DenoiseError, OSError, ImportError, RuntimeError) as exc:
+        raise HTTPException(status_code=400 if isinstance(exc, DenoiseError) else 503, detail=str(exc)) from exc
+    job_id = uuid4().hex
+    collection = get_db()[AUDIO_DENOISE_COLLECTION]
+    collection.insert_one({"job_id": job_id, "status": "queued", "input_file_path": str(source), "original_filename": source.name, "noise_reduction": payload.noise_reduction, "engine": AUDIO_DENOISE_ENGINE, "created_at": datetime.utcnow(), "updated_at": datetime.utcnow()})
+    try:
+        redis = await create_pool(RedisSettings.from_dsn(REDIS_URL))
+        try:
+            job = await redis.enqueue_job("process_audio_denoise", job_id, _queue_name=AUDIO_DENOISE_QUEUE_NAME)
+        finally:
+            await redis.close()
+        if job is None:
+            raise RuntimeError("Queue rejected job")
+    except Exception as exc:
+        collection.update_one({"job_id": job_id}, {"$set": {"status": "failed", "error": "Queue unavailable", "updated_at": datetime.utcnow()}})
+        raise HTTPException(status_code=503, detail="Denoising queue unavailable") from exc
+    return {"job_id": job_id, "status": "queued", "input_file_path": str(source)}
+
+
+@app.get("/videos/audio/denoise/{job_id}")
+def get_audio_denoise_job(job_id: str) -> Dict[str, Any]:
+    doc = get_db()[AUDIO_DENOISE_COLLECTION].find_one({"job_id": job_id}, {"_id": 0})
+    if doc is None:
+        raise HTTPException(status_code=404, detail="Denoising job not found")
+    return doc
+
+
+@app.get("/videos/audio/denoise/{job_id}/download")
+def download_audio_denoise_job(job_id: str) -> FileResponse:
+    doc = get_db()[AUDIO_DENOISE_COLLECTION].find_one({"job_id": job_id})
+    if doc is None:
+        raise HTTPException(status_code=404, detail="Denoising job not found")
+    if doc.get("status") != "completed":
+        raise HTTPException(status_code=409, detail="Denoising output is not ready")
+    output_root = Path(os.getenv("OUTPUT_FILES_LOCATION", "./outputs")).resolve()
+    path = (output_root / str(doc.get("output_filename", ""))).resolve()
+    if path.parent != output_root or not path.is_file():
+        raise HTTPException(status_code=404, detail="Denoising output not found")
+    return FileResponse(path, media_type="video/mp4", filename=path.name)
 
 
 @app.post("/available-transitions", response_model=AvailableTransitionSchema)
