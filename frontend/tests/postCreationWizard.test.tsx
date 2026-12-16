@@ -37,8 +37,9 @@ describe("post creation wizard", () => {
     fireEvent.change(view.container.querySelector("#post-wizard-hookDescription-color")!, { target: { value: "#FFFF00" } });
     expect((view.container.querySelector("#post-wizard-hookDescription-font") as HTMLSelectElement).value).toBe("FreeSans");
     fireEvent.click(screen.getByRole("button", { name: "Next" }));
-    expect(screen.getByText("Step 2 is coming soon")).toBeTruthy();
-    fireEvent.click(screen.getByRole("link", { name: "Back to Step 1" }));
+    expect(screen.getByRole("heading", { name: "Video upload" })).toBeTruthy();
+    expect(screen.queryByRole("heading", { name: "Preview" })).toBeNull();
+    fireEvent.click(screen.getByRole("link", { name: "Back" }));
     expect((screen.getByLabelText("Hook Title *") as HTMLInputElement).value).toBe("Reel title");
     expect((view.container.querySelector("#post-wizard-hookTitle-font") as HTMLSelectElement).value).toBe("FreeSerif");
     expect((view.container.querySelector("#post-wizard-watermark-size") as HTMLSelectElement).value).toBe("48");

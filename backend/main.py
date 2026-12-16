@@ -17,6 +17,7 @@ import threading
 import time
 from typing import Any, Dict, List, Optional, Tuple
 from uuid import uuid4
+import re
 
 from arq import create_pool
 from arq.connections import RedisSettings
@@ -178,6 +179,9 @@ logger = get_logger(name="instagram_reel_creation_fastapi")
 load_dotenv(find_dotenv())
 REDIS_URL = os.getenv("REDIS_URL", "redis://localhost:6379/0")
 UPLOAD_FILES_LOCATION = os.getenv("UPLOAD_FILES_LOCATION", "./uploads")
+WIZARD_ASSET_COLLECTION = "wizard_video_assets"
+WIZARD_UPLOAD_MAX_BYTES = 1_000_000_000
+WIZARD_VIDEO_TYPES = {"video/mp4": ".mp4", "video/webm": ".webm", "video/quicktime": ".mov"}
 LOG_API_KEY_ENV_VAR = "LOG_API_KEY"
 LOG_HISTORY_DEFAULT_LIMIT = 100
 LOG_HISTORY_MAX_LIMIT = 500
@@ -1726,6 +1730,70 @@ async def enqueue_custom_voice_design(
             "status": "queued",
         },
     )
+
+
+@app.post("/wizard/video-assets", status_code=201)
+def create_wizard_video_asset(file: UploadFile = File(...)) -> Dict[str, Any]:
+    """Store a wizard video and return only an opaque reference and playable URL."""
+    media_type = (file.content_type or "").lower()
+    extension = WIZARD_VIDEO_TYPES.get(media_type)
+    if not extension or Path(file.filename or "").suffix.lower() != extension:
+        raise HTTPException(status_code=400, detail="Supported video formats: MP4, WebM, MOV")
+    asset_id = uuid4().hex
+    root = Path(UPLOAD_FILES_LOCATION).resolve()
+    root.mkdir(parents=True, exist_ok=True)
+    destination = root / f"{asset_id}{extension}"
+    size = 0
+    try:
+        with destination.open("xb") as output:
+            while chunk := file.file.read(1024 * 1024):
+                size += len(chunk)
+                if size > WIZARD_UPLOAD_MAX_BYTES:
+                    raise HTTPException(status_code=413, detail="Video exceeds 1,000 MB")
+                output.write(chunk)
+        if size == 0:
+            raise HTTPException(status_code=400, detail="Video is empty")
+        get_db()[WIZARD_ASSET_COLLECTION].insert_one({
+            "asset_id": asset_id, "stored_name": destination.name,
+            "original_name": Path(file.filename or "").name,
+            "media_type": media_type, "size": size, "created_at": datetime.utcnow(),
+        })
+    except Exception:
+        destination.unlink(missing_ok=True)
+        raise
+    finally:
+        file.file.close()
+    return {"asset_id": asset_id, "file_name": Path(file.filename or "").name,
+            "size": size, "media_type": media_type,
+            "preview_url": f"/api/wizard/video-assets/{asset_id}/stream"}
+
+
+def _get_wizard_asset(asset_id: str) -> tuple[dict, Path]:
+    if not re.fullmatch(r"[0-9a-f]{32}", asset_id):
+        raise HTTPException(status_code=404, detail="Video asset not found")
+    doc = get_db()[WIZARD_ASSET_COLLECTION].find_one({"asset_id": asset_id})
+    if not doc:
+        raise HTTPException(status_code=404, detail="Video asset not found")
+    root = Path(UPLOAD_FILES_LOCATION).resolve()
+    path = (root / str(doc.get("stored_name", ""))).resolve()
+    if path.parent != root or not path.is_file():
+        raise HTTPException(status_code=404, detail="Video asset not found")
+    return doc, path
+
+
+@app.get("/wizard/video-assets/{asset_id}")
+def get_wizard_video_asset(asset_id: str) -> Dict[str, Any]:
+    doc, _ = _get_wizard_asset(asset_id)
+    return {"asset_id": asset_id, "file_name": doc["original_name"],
+            "size": doc["size"], "media_type": doc["media_type"],
+            "preview_url": f"/api/wizard/video-assets/{asset_id}/stream"}
+
+
+@app.get("/wizard/video-assets/{asset_id}/stream")
+def stream_wizard_video_asset(asset_id: str) -> FileResponse:
+    doc, path = _get_wizard_asset(asset_id)
+    return FileResponse(path, media_type=doc["media_type"],
+                        headers={"Cache-Control": "private, no-store", "Accept-Ranges": "bytes"})
 
 
 @app.post("/uploads")
