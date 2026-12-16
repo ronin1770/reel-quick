@@ -273,7 +273,7 @@ body {
 .app-shell {
   position: relative;
   min-height: 100vh;
-  overflow: hidden;
+  overflow: clip;
   isolation: isolate;
   background:
     radial-gradient(800px 480px at 85% -10%, var(--glow-pink), transparent 60%),
