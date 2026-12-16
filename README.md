@@ -11,6 +11,10 @@ Built with FastAPI, Next.js, Redis/ARQ and FFmpeg.
 
 Self-hosted • No login required • Developer-friendly • MIT licensed
 
+## TODO: Wizard asset ownership
+
+When authentication and user IDs are introduced, associate each Post Creation Wizard video asset ID with its owner and enforce ownership on asset lookup, preview streaming, and denoise operations. Asset IDs are currently opaque references; they are not a substitute for user authorization.
+
 ## 🎬 Demo
 
 <p align="center">

@@ -48,6 +48,7 @@ def init_db() -> Database:
         "step_2",
         "wizard_audio_search",
         "audio_denoise_jobs",
+        "wizard_video_assets",
     ):
         if name not in existing:
             db.create_collection(name)
@@ -69,6 +70,7 @@ def init_db() -> Database:
     db.wizard_audio_search.create_index("status")
     db.audio_denoise_jobs.create_index("job_id", unique=True)
     db.audio_denoise_jobs.create_index("status")
+    db.wizard_video_assets.create_index("asset_id", unique=True)
     return db
 
 
