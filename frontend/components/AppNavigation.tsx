@@ -27,8 +27,9 @@ const navigationItems: NavigationItem[] = [
       pathname === "/create_video" || pathname.startsWith("/create_video/"),
   },
   {
-    href: "#",
+    href: "/post-wizard",
     label: "Post Wizard",
+    matchesPath: (pathname) => pathname === "/post-wizard" || pathname.startsWith("/post-wizard/"),
   },
   {
     href: "/control-panel",
