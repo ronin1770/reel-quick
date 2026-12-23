@@ -1,18 +1,38 @@
 "use client";
 
 import Link from "next/link";
-import { useState } from "react";
-import { usePostCreationWizard, type WizardVideoAsset } from "@/components/postCreationWizard/PostCreationWizardContext";
+import { useRef, useState, type CSSProperties, type PointerEvent } from "react";
+import type { TextKey, TextStyle } from "@/components/postCreationWizard/config";
+import { usePostCreationWizard, defaultWizardTimings, type WizardVideoAsset } from "@/components/postCreationWizard/PostCreationWizardContext";
 
 const MAX_BYTES = 1_000_000_000;
 const VIDEO_TYPES = ["video/mp4", "video/webm", "video/quicktime"];
 
+function PreviewText({ value, label }: { value: TextStyle; label: string }) {
+  const style: CSSProperties = {
+    fontFamily: `"${value.fontFamily}", sans-serif`,
+    fontSize: `${value.fontSize}px`,
+    color: value.fontColor,
+    fontWeight: 700,
+    textShadow: "0 2px 5px #000, 0 0 12px #000",
+  };
+  return <p className="break-words whitespace-pre-wrap px-3 text-center leading-tight" style={style}>{value.text || label}</p>;
+}
+
 export default function PostCreationWizardStep2() {
-  const { videoAsset, setVideoAsset } = usePostCreationWizard();
+  const { config, setConfig, videoAsset, setVideoAsset, timings, setTimings, duration, setDuration } = usePostCreationWizard();
   const [file, setFile] = useState<File | null>(null);
   const [progress, setProgress] = useState<number | null>(null);
   const [uploading, setUploading] = useState(false);
   const [error, setError] = useState("");
+  const dragging = useRef<TextKey | null>(null);
+  const moveLayer = (event: PointerEvent<HTMLDivElement>, key: TextKey) => {
+    if (dragging.current !== key) return;
+    const frame = event.currentTarget.parentElement?.getBoundingClientRect();
+    if (!frame) return;
+    const yPercent = Math.max(0, Math.min(100, Math.round((event.clientY - frame.top) / frame.height * 100)));
+    setConfig({ ...config, [key]: { ...config[key], yPercent } });
+  };
 
   const selectFile = (candidate: File | null) => {
     setError("");
@@ -39,6 +59,8 @@ export default function PostCreationWizardStep2() {
       if (xhr.status === 201) {
         const asset = JSON.parse(xhr.responseText) as WizardVideoAsset;
         setVideoAsset(asset);
+        setTimings(null);
+        setDuration(null);
         setFile(null);
         setProgress(null);
       } else {
@@ -68,9 +90,23 @@ export default function PostCreationWizardStep2() {
       {videoAsset && <section className="neon-panel mt-6 rounded-3xl p-7">
         <h2 className="font-display text-xl font-semibold">Preview</h2>
         <p className="mt-2 text-sm text-soft">{videoAsset.file_name}</p>
-        <video key={videoAsset.asset_id} controls preload="metadata" src={videoAsset.preview_url} className="mx-auto mt-4 max-h-[70vh] max-w-full" />
+        <div className="relative mx-auto mt-4 aspect-[9/16] w-full max-w-[360px] overflow-hidden rounded-lg bg-slate-900" aria-label="Video preview with text">
+          <video key={videoAsset.asset_id} controls preload="metadata" onLoadedMetadata={(event) => { const value = event.currentTarget.duration; if (Number.isFinite(value) && value > 0 && duration === null) { setDuration(value); setTimings(defaultWizardTimings(value)); } }} src={videoAsset.preview_url} className="absolute inset-0 h-full w-full object-cover" />
+          {([ ["hookTitle", "Hook"], ["hookDescription", "Main Text"], ["watermark", "CTA"] ] as const).map(([key, label]) => (
+            <div key={key} role="slider" tabIndex={0} aria-label={`${label} vertical position`} aria-valuemin={0} aria-valuemax={100} aria-valuenow={config[key].yPercent} className="absolute inset-x-0 z-10 -translate-y-1/2 cursor-ns-resize touch-none select-none" style={{ top: `${config[key].yPercent}%` }}
+              onPointerDown={(event) => { dragging.current = key; event.currentTarget.setPointerCapture(event.pointerId); }}
+              onPointerMove={(event) => moveLayer(event, key)}
+              onPointerUp={(event) => { dragging.current = null; event.currentTarget.releasePointerCapture(event.pointerId); }}
+              onKeyDown={(event) => { if (event.key === "ArrowUp" || event.key === "ArrowDown") { event.preventDefault(); const delta = event.key === "ArrowUp" ? -1 : 1; setConfig({ ...config, [key]: { ...config[key], yPercent: Math.max(0, Math.min(100, config[key].yPercent + delta)) } }); } }}>
+              <PreviewText value={config[key]} label={label} />
+            </div>
+          ))}
+        </div>
+        <p className="mt-3 text-center text-xs text-muted">Drag text up or down to position it. Final timing is set below.</p>
       </section>}
-      <div className="mt-6 flex justify-between"><Link href="/post-wizard" className="neon-button neon-button-ghost">Back</Link></div>
+      {videoAsset && duration && timings && <section className="neon-panel mt-6 rounded-3xl p-7"><h2 className="font-display text-xl">Text timing (seconds)</h2>{([ ["hookTitle", "Hook"], ["hookDescription", "Main Text"], ["watermark", "CTA"] ] as const).map(([key, label]) => <div key={key} className="mt-3 flex items-center gap-3"><span className="w-24">{label}</span>{(["start", "end"] as const).map(bound => <label key={bound}>{bound}<input className="neon-input ml-2 w-24" type="number" min="0" max={duration} step="0.01" value={timings[key][bound]} onChange={event => setTimings({ ...timings, [key]: { ...timings[key], [bound]: Number(event.target.value) } })} /></label>)}</div>)}<p className="mt-2 text-xs text-muted">Video duration: {duration.toFixed(2)} seconds. Layers may overlap.</p></section>}
+      {videoAsset && <section className="neon-panel mt-6 rounded-3xl p-7"><h2 className="font-display text-xl">Vertical position</h2><p className="mt-1 text-xs text-muted">Drag text on the video, use arrow keys, or set a percentage below.</p>{([ ["hookTitle", "Hook"], ["hookDescription", "Main Text"], ["watermark", "CTA"] ] as const).map(([key, label]) => <label key={key} className="mt-3 flex items-center gap-3">{label}<input className="neon-input w-24" type="number" min={0} max={100} step={1} value={config[key].yPercent} onChange={event => setConfig({ ...config, [key]: { ...config[key], yPercent: Number(event.target.value) } })} /><span>% from top</span></label>)}</section>}
+      <div className="mt-6 flex justify-between"><Link href="/post-wizard" className="neon-button neon-button-ghost">Back</Link>{videoAsset && duration && timings && <Link href="/post-wizard/step-3" className="neon-button neon-button-primary">Continue</Link>}</div>
     </div>
   );
 }

@@ -47,6 +47,7 @@ from pymongo.errors import DuplicateKeyError
 
 from backend.db import get_db, init_db
 from backend.models.audio_denoise import AUDIO_DENOISE_COLLECTION, AudioDenoiseRequest, AudioDenoiseQueued
+from backend.models.wizard_render import WizardGenerate
 from backend.objects.audio_denoise.factory import get_engine as get_audio_denoise_engine
 from backend.objects.audio_denoise.service import DenoiseError, resolve_upload, probe as probe_denoise_media, validate_media as validate_denoise_media
 from backend.workers.queue_names import AUDIO_DENOISE_QUEUE_NAME
@@ -3712,3 +3713,96 @@ def delete_quotes(code: str) -> Dict[str, Any]:
     if doc is None:
         raise HTTPException(status_code=404, detail="quotes not found")
     return _serialize_with_id(doc)
+
+@app.post('/wizard/generate', status_code=202)
+async def generate_wizard_video(payload: WizardGenerate, idempotency_key: str = Header(..., alias='Idempotency-Key')) -> Dict[str, Any]:
+    import hashlib
+    if not re.fullmatch(r'[A-Za-z0-9_-]{16,100}', idempotency_key):
+        raise HTTPException(status_code=400, detail='Invalid idempotency key')
+    db = get_db()
+    snapshot = payload.model_dump() if hasattr(payload, 'model_dump') else payload.dict()
+    fingerprint = hashlib.sha256(json.dumps(snapshot, sort_keys=True).encode()).hexdigest()
+    existing = db.videos.find_one({'wizard_idempotency_key': idempotency_key})
+    if existing:
+        if existing.get('wizard_fingerprint') != fingerprint:
+            raise HTTPException(status_code=409, detail='Idempotency key already used for another configuration')
+        return {'job_id': existing['video_id'], 'status': existing['status'], 'videos_url': f"/videos?job={existing['video_id']}"}
+    asset, path = _get_wizard_asset(payload.asset_id)
+    from backend.objects.audio_denoise.service import probe
+    try:
+        info = probe(path)
+        streams = info.get('streams') or []
+        duration = float((info.get('format') or {}).get('duration') or 0)
+        if duration <= 0 or not any(item.get('codec_type') == 'video' for item in streams):
+            raise ValueError('Source has no usable video stream')
+        if payload.noise_reduction:
+            from backend.objects.audio_denoise.service import validate_media
+            try:
+                validate_media(info)
+            except ValueError as exc:
+                raise ValueError(f'Noise reduction cannot use this video: {exc}') from exc
+        for key in ('hookTitle', 'hookDescription', 'watermark'):
+            item = snapshot[key]
+            if not (0 <= item['start'] < item['end'] <= duration):
+                raise ValueError(f'{key} timing must be within the video duration')
+        if not snapshot['hookTitle']['text'].strip():
+            raise ValueError('Hook text is required')
+    except ValueError as exc:
+        raise HTTPException(status_code=400, detail=str(exc)) from exc
+    video_id = uuid4().hex
+    now = datetime.utcnow()
+    doc = {'video_id': video_id, 'video_title': snapshot['hookTitle']['text'][:120], 'creation_time': now, 'modification_time': now, 'status': 'queued', 'stage': 'queued', 'wizard_job': True, 'wizard_config': snapshot, 'wizard_idempotency_key': idempotency_key, 'wizard_fingerprint': fingerprint, 'attempt_count': 0, 'output_file_location': None, 'error_reason': None}
+    try:
+        db.videos.insert_one(doc)
+    except DuplicateKeyError:
+        existing = db.videos.find_one({'wizard_idempotency_key': idempotency_key})
+        if existing and existing.get('wizard_fingerprint') == fingerprint:
+            return {'job_id': existing['video_id'], 'status': existing['status'], 'videos_url': f"/videos?job={existing['video_id']}"}
+        raise HTTPException(status_code=409, detail='Idempotency key conflict')
+    try:
+        redis = await create_pool(RedisSettings.from_dsn(REDIS_URL))
+        try:
+            await _require_worker_health(redis, VIDEO_QUEUE_NAME, 'video')
+            job = await redis.enqueue_job('process_wizard_video', video_id, _queue_name=VIDEO_QUEUE_NAME)
+            if job is None:
+                raise RuntimeError('Queue rejected job')
+        finally:
+            await redis.close()
+    except Exception as exc:
+        db.videos.update_one({'video_id': video_id}, {'$set': {'status': 'failed', 'stage': 'enqueue_failed', 'error_reason': 'Queue unavailable. Please retry.', 'modification_time': datetime.utcnow()}})
+        raise HTTPException(status_code=503, detail='Video queue unavailable') from exc
+    return {'job_id': video_id, 'status': 'queued', 'videos_url': f'/videos?job={video_id}'}
+
+
+@app.post('/wizard/jobs/{video_id}/retry', status_code=202)
+async def retry_wizard_video(video_id: str) -> Dict[str, Any]:
+    db = get_db()
+    doc = db.videos.find_one_and_update({'video_id': video_id, 'wizard_job': True, 'status': 'failed'}, {'$set': {'status': 'queued', 'stage': 'queued', 'error_reason': None, 'modification_time': datetime.utcnow()}})
+    if not doc:
+        raise HTTPException(status_code=409, detail='Wizard job is not failed')
+    try:
+        redis = await create_pool(RedisSettings.from_dsn(REDIS_URL))
+        try:
+            job = await redis.enqueue_job('process_wizard_video', video_id, _queue_name=VIDEO_QUEUE_NAME)
+            if job is None:
+                raise RuntimeError('Queue rejected job')
+        finally:
+            await redis.close()
+    except Exception as exc:
+        db.videos.update_one({'video_id': video_id}, {'$set': {'status': 'failed', 'stage': 'enqueue_failed', 'error_reason': 'Queue unavailable. Please retry.'}})
+        raise HTTPException(status_code=503, detail='Video queue unavailable') from exc
+    return {'job_id': video_id, 'status': 'queued'}
+
+
+@app.get('/videos/{video_id}/view')
+def view_video(video_id: str) -> FileResponse:
+    db = get_db()
+    doc = db.videos.find_one({'video_id': video_id})
+    if not doc:
+        raise HTTPException(status_code=404, detail='video not found')
+    if doc.get('status') != 'completed':
+        raise HTTPException(status_code=409, detail='video is not completed yet')
+    path = _resolve_existing_media_path(str(doc.get('output_file_location') or ''))
+    if not path.is_file():
+        raise HTTPException(status_code=404, detail='output file not found')
+    return FileResponse(path, media_type='video/mp4', headers={'Content-Disposition': 'inline'})

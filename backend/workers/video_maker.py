@@ -249,8 +249,13 @@ async def process_video(ctx: Dict[str, Any], video_id: str) -> bool:
                 pass
 
 
+from arq import cron
+from backend.workers.wizard_render import process_wizard_video, recover_wizard_jobs
+
+
 class WorkerSettings:
-    functions = [process_video]
+    functions = [process_video, process_wizard_video]
+    cron_jobs = [cron(recover_wizard_jobs, minute={0, 5, 10, 15, 20, 25, 30, 35, 40, 45, 50, 55})]
     queue_name = VIDEO_QUEUE_NAME
     redis_settings = RedisSettings.from_dsn(
         os.getenv("REDIS_URL", "redis://localhost:6379/0")

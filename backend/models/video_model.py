@@ -120,6 +120,8 @@ class VideoSchema(BaseModel):
     output_file_location: Optional[str] = None
     job_id: Optional[str] = None
     error_reason: Optional[str] = None
+    stage: Optional[str] = None
+    wizard_job: bool = False
 
 
 class VideoCreate(BaseModel):

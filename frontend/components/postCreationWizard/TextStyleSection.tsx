@@ -1,6 +1,6 @@
 "use client";
 
-import { fontColors, fontFamilies, fontSizes, textLimits, type TextKey, type TextStyle, type ValidationErrors } from "@/components/postCreationWizard/config";
+import { fontColors, fontFamilies, textLimits, type TextKey, type TextStyle, type ValidationErrors } from "@/components/postCreationWizard/config";
 
 type Props = {
   fieldKey: TextKey;
@@ -33,9 +33,7 @@ export default function TextStyleSection({ fieldKey, label, value, errors, onCha
         </div>
         <div className="min-w-0">
           <label htmlFor={`${id}-size`} className="mb-2 block text-sm font-semibold text-soft">Font Size</label>
-          <select id={`${id}-size`} className="neon-input" value={value.fontSize} onChange={(event) => update({ fontSize: Number(event.target.value) })} aria-invalid={Boolean(errors[`${fieldKey}.fontSize`])} aria-describedby={errors[`${fieldKey}.fontSize`] ? `${id}-size-error` : undefined}>
-            {fontSizes.map((size) => <option key={size} value={size}>{size} px</option>)}
-          </select>
+          <input id={`${id}-size`} type="number" min={8} max={64} step={1} className="neon-input" value={value.fontSize} onChange={(event) => update({ fontSize: Number(event.target.value) })} aria-invalid={Boolean(errors[`${fieldKey}.fontSize`])} aria-describedby={errors[`${fieldKey}.fontSize`] ? `${id}-size-error` : undefined} />
           {errors[`${fieldKey}.fontSize`] && <p id={`${id}-size-error`} role="alert">{errors[`${fieldKey}.fontSize`]}</p>}
         </div>
         <div className="min-w-0">

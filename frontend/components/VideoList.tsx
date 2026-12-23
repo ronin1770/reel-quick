@@ -16,6 +16,8 @@ type VideoRecord = {
   output_file_location?: string | null;
   job_id?: string | null;
   error_reason?: string | null;
+  stage?: string | null;
+  wizard_job?: boolean;
 };
 
 type TextOverlayJobRecord = {
@@ -96,6 +98,8 @@ const fileNameFromPath = (value: string) => {
 };
 
 export default function VideoList() {
+  const [selectedJob, setSelectedJob] = useState<string | null>(null);
+  useEffect(() => { setSelectedJob(new URLSearchParams(window.location.search).get("job")); }, []);
   const [videos, setVideos] = useState<VideoRecord[]>([]);
   const [textOverlayByVideoId, setTextOverlayByVideoId] = useState<
     Record<
@@ -163,9 +167,8 @@ export default function VideoList() {
     }
   }, []);
 
-  useEffect(() => {
-    fetchVideos();
-  }, [fetchVideos]);
+  useEffect(() => { fetchVideos(); }, [fetchVideos]);
+  useEffect(() => { if (!videos.some(video => ["queued", "pending", "processing"].includes(normalizeStatus(video.status)))) return; const timer = window.setInterval(fetchVideos, 3000); return () => window.clearInterval(timer); }, [videos, fetchVideos]);
 
   const handleRetry = useCallback(
     async (videoId: string) => {
@@ -173,7 +176,7 @@ export default function VideoList() {
       setError(null);
 
       try {
-        const response = await fetch(`${API_BASE}/videos/${videoId}/retry`, {
+        const response = await fetch(`${API_BASE}/${videos.find(video => video.video_id === videoId)?.wizard_job ? "wizard/jobs" : "videos"}/${videoId}/retry`, {
           method: "POST",
         });
         const payload = (await response.json().catch(() => null)) as
@@ -206,7 +209,7 @@ export default function VideoList() {
         });
       }
     },
-    [fetchVideos]
+    [fetchVideos, videos]
   );
 
   const handleDelete = useCallback(
@@ -354,7 +357,7 @@ export default function VideoList() {
                       : String(video.output_file_location || "").trim();
 
                   return (
-                    <tr key={video.video_id} className="table-row">
+                    <tr key={video.video_id} className={`table-row ${selectedJob === video.video_id ? "bg-white/10 ring-2 ring-white/60" : ""}`}>
                       <td className="py-4 pr-6 align-top">
                         <p className="text-base font-semibold">
                           {video.video_title || "Untitled video"}
@@ -366,7 +369,7 @@ export default function VideoList() {
                         )}
                       </td>
                       <td className="py-4 pr-6 align-top">
-                        <StatusPill status={video.status} />
+                        <StatusPill status={video.status} />{video.stage && <p className="mt-1 text-xs text-muted">{video.stage.replaceAll("_", " ")}</p>}
                       </td>
                       <td className="py-4 pr-6 align-top text-xs text-muted">
                         {video.video_size ? String(video.video_size) : "—"}
@@ -392,6 +395,7 @@ export default function VideoList() {
                             >
                               Download
                             </a>
+                            <a className="theme-link ml-3" href={`${API_BASE}/videos/${encodeURIComponent(video.video_id)}/view`} target="_blank" rel="noreferrer">View</a>
                             <span
                               className="block max-w-[220px] truncate text-soft"
                               title={shownFilePath}

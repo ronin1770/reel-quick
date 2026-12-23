@@ -13,7 +13,7 @@ from backend.logger import get_logger
 class TextOverlayer:
     """Simple text overlay processor for a final video."""
 
-    _SUPPORTED_PRESETS = {"top", "center", "bottom", "custom"}
+    _SUPPORTED_PRESETS = {"top", "center", "bottom", "custom", "vertical_percent"}
 
     def __init__(self) -> None:
         self.logger = get_logger(
@@ -54,7 +54,6 @@ class TextOverlayer:
                     video_width=video_width,
                     video_height=video_height,
                 )
-                self._validate_no_overlaps(normalized_overlays)
 
                 for overlay in normalized_overlays:
                     text_clip = self._create_text_clip(
@@ -91,7 +90,8 @@ class TextOverlayer:
                 write_kwargs: Dict[str, Any] = {
                     "filename": str(resolved_output_path),
                     "codec": "libx264",
-                    "audio": False,
+                    "audio": base_clip.audio is not None,
+                    "audio_codec": "aac" if base_clip.audio is not None else None,
                     "fps": base_clip.fps or 30,
                     "threads": 1,
                 }
@@ -222,6 +222,11 @@ class TextOverlayer:
     ) -> None:
         position = overlay["position"]
 
+        if position["preset"] == "vertical_percent":
+            y_percent = position["y"]
+            if not isinstance(y_percent, (int, float)) or not 0 <= y_percent <= 100:
+                raise ValueError(f"overlay at index {index} vertical position must be 0..100")
+            return
         if position["preset"] != "custom":
             return
 
@@ -238,18 +243,6 @@ class TextOverlayer:
                 f"overlay at index {index} custom x/y must be within video bounds "
                 f"(0..{video_width}, 0..{video_height})"
             )
-
-    def _validate_no_overlaps(self, overlays: List[Dict[str, Any]]) -> None:
-        ordered = sorted(overlays, key=lambda item: item["start_time"])
-
-        for index in range(1, len(ordered)):
-            previous = ordered[index - 1]
-            current = ordered[index]
-            if current["start_time"] < previous["end_time"]:
-                raise ValueError(
-                    "text overlays cannot overlap: "
-                    f"{previous['overlay_id']} and {current['overlay_id']}"
-                )
 
     def _normalize_overlay(
         self,
@@ -312,7 +305,9 @@ class TextOverlayer:
                 f"overlay at index {index} margin_x and margin_y must be >= 0"
             )
 
-        if normalized["position"]["preset"] != "custom":
+        if normalized["position"]["preset"] == "vertical_percent":
+            normalized["position"]["x"] = "center"
+        elif normalized["position"]["preset"] != "custom":
             normalized["position"]["x"] = "center"
             normalized["position"]["y"] = "center"
 
@@ -388,6 +383,9 @@ class TextOverlayer:
 
         if preset == "bottom":
             return "center", max_bottom_y
+
+        if preset == "vertical_percent":
+            return "center", max(0, video_height - text_height) * float(position["y"]) / 100
 
         if preset == "custom":
             return float(position["x"]), float(position["y"])

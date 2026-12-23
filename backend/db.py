@@ -54,6 +54,7 @@ def init_db() -> Database:
             db.create_collection(name)
 
     db.videos.create_index("video_id", unique=True)
+    db.videos.create_index("wizard_idempotency_key", unique=True, sparse=True)
     db.videos.create_index("transition_name")
     db.available_transitions.create_index("id", unique=True)
     db.available_transitions.create_index("name", unique=True)
