@@ -17,6 +17,8 @@ When authentication and user IDs are introduced, associate each Post Creation Wi
 
 ## 🎬 Demo
 
+For the four-step Post Creation Wizard, its dependencies, data changes, and sample videos, see the [Post Wizard walkthrough](post-wizard-readme.md).
+
 <p align="center">
   <img
     src="docs/reel-quick-demo.gif"

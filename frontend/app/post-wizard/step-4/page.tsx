@@ -56,6 +56,8 @@ export default function PostCreationWizardStep4() {
       const response = await fetch("/api/wizard/generate", { method: "POST", headers: { "Content-Type": "application/json", "Idempotency-Key": request.key }, body: serialized });
       const result = await response.json();
       if (!response.ok) throw new Error(submissionError(result.detail));
+      localStorage.removeItem("post-creation-wizard-v1");
+      sessionStorage.removeItem("wizard-generate-request");
       router.push(`/videos?job=${encodeURIComponent(result.job_id)}`);
     } catch (cause) {
       setError(cause instanceof Error ? cause.message : "Unable to queue video.");
