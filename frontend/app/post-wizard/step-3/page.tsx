@@ -1,6 +1,7 @@
 "use client";
 
 import Link from "next/link";
+import { useReelCapabilities } from "@/components/postCreationWizard/useReelCapabilities";
 import { usePostCreationWizard } from "@/components/postCreationWizard/PostCreationWizardContext";
 import type { TextStyle } from "@/components/postCreationWizard/config";
 import type { CSSProperties } from "react";
@@ -26,6 +27,7 @@ function OverlayText({ label, value }: { label: string; value: TextStyle }) {
 }
 
 export default function PostCreationWizardStep3() {
+  const capabilities = useReelCapabilities();
   const { config, videoAsset } = usePostCreationWizard();
   return <div className="mx-auto w-full max-w-6xl">
     <div>
@@ -34,7 +36,7 @@ export default function PostCreationWizardStep3() {
     </div>
     <div className="mx-auto mt-8 w-full max-w-[300px] sm:mt-10 sm:max-w-[360px]">
       <div className="relative aspect-[9/16] w-full overflow-hidden rounded-lg bg-slate-900 shadow-xl" aria-label="Approximate reel preview">
-        {videoAsset ? <video key={videoAsset.asset_id} controls preload="metadata" src={videoAsset.preview_url} className="absolute inset-0 h-full w-full object-cover" aria-label="Source video preview" /> : <div className="absolute inset-0 flex items-center justify-center px-12 text-center text-sm text-white/80">No video selected</div>}
+        {capabilities?.demo_site ? <video controls preload="metadata" src="/demo-portrait.mp4" className="absolute inset-0 h-full w-full object-cover" aria-label="Demo portrait video preview" /> : videoAsset ? <video key={videoAsset.asset_id} controls preload="metadata" src={videoAsset.preview_url} className="absolute inset-0 h-full w-full object-cover" aria-label="Source video preview" /> : <div className="absolute inset-0 flex items-center justify-center px-12 text-center text-sm text-white/80">No video selected</div>}
         {([ ["hookTitle", "Hook"], ["hookDescription", "Main Text"], ["watermark", "CTA"] ] as const).map(([key, label]) => (
           <div key={key} className="pointer-events-auto absolute inset-x-0 z-10 -translate-y-1/2" style={{ top: `${config[key].yPercent}%` }}>
             <OverlayText label={label} value={config[key]} />

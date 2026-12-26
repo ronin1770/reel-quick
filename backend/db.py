@@ -49,12 +49,15 @@ def init_db() -> Database:
         "wizard_audio_search",
         "audio_denoise_jobs",
         "wizard_video_assets",
+        "reel_drafts",
     ):
         if name not in existing:
             db.create_collection(name)
 
     db.videos.create_index("video_id", unique=True)
-    db.videos.create_index("wizard_idempotency_key", unique=True, sparse=True)
+    # Legacy global key index would prevent principal-scoped idempotency.
+    if "wizard_idempotency_key_1" in db.videos.index_information():
+        db.videos.drop_index("wizard_idempotency_key_1")
     db.videos.create_index("transition_name")
     db.available_transitions.create_index("id", unique=True)
     db.available_transitions.create_index("name", unique=True)
@@ -72,6 +75,9 @@ def init_db() -> Database:
     db.audio_denoise_jobs.create_index("job_id", unique=True)
     db.audio_denoise_jobs.create_index("status")
     db.wizard_video_assets.create_index("asset_id", unique=True)
+    db.reel_drafts.create_index("draft_id", unique=True)
+    db.reel_drafts.create_index([("principal_id", 1), ("draft_id", 1)])
+    db.videos.create_index([("principal_id", 1), ("wizard_idempotency_key", 1)], unique=True, sparse=True)
     return db
 
 

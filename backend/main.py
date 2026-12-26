@@ -51,7 +51,8 @@ from backend.models.wizard_render import WizardGenerate
 from backend.objects.audio_denoise.factory import get_engine as get_audio_denoise_engine
 from backend.objects.audio_denoise.service import DenoiseError, resolve_upload, probe as probe_denoise_media, validate_media as validate_denoise_media
 from backend.workers.queue_names import AUDIO_DENOISE_QUEUE_NAME
-from config import AUDIO_DENOISE_ENABLED, AUDIO_DENOISE_ENGINE
+from config import AUDIO_DENOISE_ENABLED, AUDIO_DENOISE_ENGINE, DEMO_SITE
+from backend.services.reel_service import FeaturePolicy, PrincipalContext, ReelService, ReelError, DraftCreate, DraftUpdate
 from backend.logger import get_logger
 from backend.system_logging import get_recent_log_events, read_log_events
 from backend.models.available_transition import (
@@ -175,6 +176,106 @@ from backend.wizard.step_3_audio_search import (
 )
 
 app = FastAPI()
+FEATURE_POLICY = FeaturePolicy()
+INSTALLATION_PRINCIPAL = PrincipalContext()
+
+def _reels(db: Any = None) -> ReelService:
+    return ReelService(db if db is not None else get_db(), FEATURE_POLICY, INSTALLATION_PRINCIPAL)
+
+async def _enqueue_wizard_job(job_id: str) -> None:
+    redis = await create_pool(RedisSettings.from_dsn(REDIS_URL))
+    try:
+        await _require_worker_health(redis, VIDEO_QUEUE_NAME, "video")
+        job = await redis.enqueue_job("process_wizard_video", job_id, _queue_name=VIDEO_QUEUE_NAME)
+        if job is None:
+            raise RuntimeError("Queue rejected job")
+    finally:
+        await redis.close()
+
+@app.exception_handler(ReelError)
+async def reel_error_handler(request: Request, exc: ReelError) -> JSONResponse:
+    status_code = {"UNSUPPORTED_CAPABILITY": 403, "NOT_FOUND": 404,
+                   "CONFLICT": 409, "INVALID_INPUT": 400}.get(exc.code, 503)
+    return JSONResponse(status_code=status_code, content={"detail": {"code": exc.code, "message": exc.message}})
+
+@app.get("/reel-capabilities")
+def reel_capabilities() -> Response:
+    return JSONResponse(FEATURE_POLICY.public(), headers={"Cache-Control": "no-store"})
+
+@app.post("/reel-drafts", status_code=201)
+def create_reel_draft(payload: DraftCreate) -> Dict[str, Any]:
+    return _reels().create_draft(payload)
+
+@app.get("/reel-drafts/{draft_id}")
+def get_reel_draft(draft_id: str) -> Dict[str, Any]:
+    if DEMO_SITE:
+        raise ReelError("UNSUPPORTED_CAPABILITY", "draft access is unavailable")
+    return _reels().draft(draft_id)
+
+@app.patch("/reel-drafts/{draft_id}")
+def update_reel_draft(draft_id: str, payload: DraftUpdate) -> Dict[str, Any]:
+    return _reels().update_draft(draft_id, payload)
+
+@app.post("/reel-drafts/{draft_id}/generate", status_code=202)
+async def generate_reel_draft(draft_id: str, expected_revision: int,
+                              idempotency_key: str = Header(..., alias="Idempotency-Key")) -> Dict[str, Any]:
+    def validate(payload: WizardGenerate) -> None:
+        _, path = _get_wizard_asset(payload.asset_id)
+        from backend.objects.audio_denoise.service import probe, validate_media
+        info = probe(path)
+        duration = float((info.get("format") or {}).get("duration") or 0)
+        if duration <= 0 or not any(s.get("codec_type") == "video" for s in info.get("streams") or []):
+            raise ReelError("INVALID_INPUT", "Source has no usable video stream")
+        if payload.noise_reduction:
+            _reels().require("noise_reduction")
+            try:
+                validate_media(info)
+            except ValueError as exc:
+                raise ReelError("INVALID_INPUT", str(exc)) from exc
+        for layer in (payload.hookTitle, payload.hookDescription, payload.watermark):
+            if not 0 <= layer.start < layer.end <= duration:
+                raise ReelError("INVALID_INPUT", "Text timing is outside video duration")
+        if not payload.hookTitle.text.strip():
+            raise ReelError("INVALID_INPUT", "Hook text is required")
+
+    return await _reels().generate(draft_id, expected_revision, idempotency_key, validate, _enqueue_wizard_job)
+
+@app.get("/reel-jobs/{job_id}")
+def get_reel_job(job_id: str) -> Dict[str, Any]:
+    if DEMO_SITE:
+        raise ReelError("UNSUPPORTED_CAPABILITY", "job access is unavailable")
+    doc = _reels().job(job_id)
+    return {"job_id": job_id, "status": doc["status"], "stage": doc.get("stage"),
+            "error": doc.get("error_reason") if doc["status"] == "failed" else None}
+
+@app.post("/reel-jobs/{job_id}/retry", status_code=202)
+async def retry_reel_job(job_id: str) -> Dict[str, Any]:
+    return await _reels().retry_job(job_id, _enqueue_wizard_job)
+
+@app.get("/reel-jobs/{job_id}/output")
+def get_reel_job_output(job_id: str) -> Dict[str, Any]:
+    if DEMO_SITE:
+        raise ReelError("UNSUPPORTED_CAPABILITY", "output is unavailable")
+    doc = _reels().job(job_id)
+    if doc["status"] != "completed":
+        raise ReelError("CONFLICT", "Output is not ready")
+    if "reel_snapshot" not in doc:
+        raise ReelError("NOT_FOUND", "Output not found")
+    snapshot = doc["reel_snapshot"]
+    return {"job_id": job_id, "download_ref": f"/reel-jobs/{job_id}/download",
+            "caption": snapshot["caption"], "hashtags": snapshot["hashtags"]}
+
+@app.get("/reel-jobs/{job_id}/download")
+def download_reel_job(job_id: str) -> FileResponse:
+    if DEMO_SITE:
+        raise ReelError("UNSUPPORTED_CAPABILITY", "output is unavailable")
+    doc = _reels().job(job_id)
+    if doc["status"] != "completed":
+        raise ReelError("CONFLICT", "Output is not ready")
+    path = _resolve_existing_media_path(str(doc.get("output_file_location") or ""))
+    if not path.is_file():
+        raise ReelError("NOT_FOUND", "Output not found")
+    return FileResponse(path, media_type="video/mp4", filename=path.name)
 logger = get_logger(name="instagram_reel_creation_fastapi")
 
 load_dotenv(find_dotenv())
@@ -211,6 +312,8 @@ app.add_middleware(
 
 @app.middleware("http")
 async def add_request_id(request: Request, call_next: Any) -> Response:
+    if DEMO_SITE and request.url.path not in {"/reel-capabilities", "/docs", "/openapi.json", "/redoc"}:
+        return JSONResponse(status_code=403, content={"detail": {"code": "UNSUPPORTED_CAPABILITY", "message": "This operation is unavailable in demo mode"}})
     request_id = request.headers.get("X-Request-ID") or str(uuid4())
     request.state.request_id = request_id
     response = await call_next(request)
@@ -1736,6 +1839,7 @@ async def enqueue_custom_voice_design(
 @app.post("/wizard/video-assets", status_code=201)
 def create_wizard_video_asset(file: UploadFile = File(...)) -> Dict[str, Any]:
     """Store a wizard video and return only an opaque reference and playable URL."""
+    _reels().require("upload")
     media_type = (file.content_type or "").lower()
     extension = WIZARD_VIDEO_TYPES.get(media_type)
     if not extension or Path(file.filename or "").suffix.lower() != extension:
@@ -1756,6 +1860,7 @@ def create_wizard_video_asset(file: UploadFile = File(...)) -> Dict[str, Any]:
             raise HTTPException(status_code=400, detail="Video is empty")
         get_db()[WIZARD_ASSET_COLLECTION].insert_one({
             "asset_id": asset_id, "stored_name": destination.name,
+            "principal_id": INSTALLATION_PRINCIPAL.principal_id,
             "original_name": Path(file.filename or "").name,
             "media_type": media_type, "size": size, "created_at": datetime.utcnow(),
         })
@@ -1775,6 +1880,8 @@ def _get_wizard_asset(asset_id: str) -> tuple[dict, Path]:
     doc = get_db()[WIZARD_ASSET_COLLECTION].find_one({"asset_id": asset_id})
     if not doc:
         raise HTTPException(status_code=404, detail="Video asset not found")
+    if doc.get("principal_id") not in {None, INSTALLATION_PRINCIPAL.principal_id}:
+        raise HTTPException(status_code=404, detail="Video asset not found")
     root = Path(UPLOAD_FILES_LOCATION).resolve()
     path = (root / str(doc.get("stored_name", ""))).resolve()
     if path.parent != root or not path.is_file():
@@ -1784,6 +1891,8 @@ def _get_wizard_asset(asset_id: str) -> tuple[dict, Path]:
 
 @app.get("/wizard/video-assets/{asset_id}")
 def get_wizard_video_asset(asset_id: str) -> Dict[str, Any]:
+    if DEMO_SITE:
+        raise ReelError("UNSUPPORTED_CAPABILITY", "asset access is unavailable")
     doc, _ = _get_wizard_asset(asset_id)
     return {"asset_id": asset_id, "file_name": doc["original_name"],
             "size": doc["size"], "media_type": doc["media_type"],
@@ -1792,6 +1901,8 @@ def get_wizard_video_asset(asset_id: str) -> Dict[str, Any]:
 
 @app.get("/wizard/video-assets/{asset_id}/stream")
 def stream_wizard_video_asset(asset_id: str) -> FileResponse:
+    if DEMO_SITE:
+        raise ReelError("UNSUPPORTED_CAPABILITY", "asset access is unavailable")
     doc, path = _get_wizard_asset(asset_id)
     return FileResponse(path, media_type=doc["media_type"],
                         headers={"Cache-Control": "private, no-store", "Accept-Ranges": "bytes"})
@@ -1799,6 +1910,7 @@ def stream_wizard_video_asset(asset_id: str) -> FileResponse:
 
 @app.post("/uploads")
 def upload_video_file(file: UploadFile = File(...)) -> Dict[str, Any]:
+    _reels().require("upload")
     if not file.filename:
         raise HTTPException(status_code=400, detail="file is required")
     if file.content_type and not (
@@ -1831,6 +1943,7 @@ def upload_video_file(file: UploadFile = File(...)) -> Dict[str, Any]:
 
 @app.post("/videos/audio/denoise", response_model=AudioDenoiseQueued, status_code=202)
 async def enqueue_audio_denoise(payload: AudioDenoiseRequest) -> Dict[str, Any]:
+    _reels().require("noise_reduction")
     if not AUDIO_DENOISE_ENABLED:
         raise HTTPException(status_code=503, detail="Audio denoising is disabled")
     try:
@@ -1860,6 +1973,8 @@ async def enqueue_audio_denoise(payload: AudioDenoiseRequest) -> Dict[str, Any]:
 
 @app.get("/videos/audio/denoise/{job_id}")
 def get_audio_denoise_job(job_id: str) -> Dict[str, Any]:
+    if DEMO_SITE:
+        raise ReelError("UNSUPPORTED_CAPABILITY", "job access is unavailable")
     doc = get_db()[AUDIO_DENOISE_COLLECTION].find_one({"job_id": job_id}, {"_id": 0})
     if doc is None:
         raise HTTPException(status_code=404, detail="Denoising job not found")
@@ -1868,6 +1983,8 @@ def get_audio_denoise_job(job_id: str) -> Dict[str, Any]:
 
 @app.get("/videos/audio/denoise/{job_id}/download")
 def download_audio_denoise_job(job_id: str) -> FileResponse:
+    if DEMO_SITE:
+        raise ReelError("UNSUPPORTED_CAPABILITY", "output is unavailable")
     doc = get_db()[AUDIO_DENOISE_COLLECTION].find_one({"job_id": job_id})
     if doc is None:
         raise HTTPException(status_code=404, detail="Denoising job not found")
@@ -2006,6 +2123,8 @@ def create_video(payload: VideoCreate) -> Dict[str, Any]:
 
 @app.get("/videos", response_model=List[VideoSchema])
 def list_videos() -> List[Dict[str, Any]]:
+    if DEMO_SITE:
+        raise ReelError("UNSUPPORTED_CAPABILITY", "video listing is unavailable")
     try:
         db = get_db()
         docs = [_serialize(doc) for doc in db.videos.find({})]
@@ -2018,6 +2137,8 @@ def list_videos() -> List[Dict[str, Any]]:
 
 @app.get("/videos/{video_id}", response_model=VideoSchema)
 def get_video(video_id: str) -> Dict[str, Any]:
+    if DEMO_SITE:
+        raise ReelError("UNSUPPORTED_CAPABILITY", "video status is unavailable")
     db = get_db()
     doc = db.videos.find_one({"video_id": video_id})
     if doc is None:
@@ -2090,6 +2211,7 @@ def get_video_text_overlays(video_id: str) -> Dict[str, Any]:
     response_model=TextOverlayEnqueueResponse,
 )
 async def enqueue_text_overlay(payload: TextOverlayEnqueueRequest) -> JSONResponse:
+    _reels().require("render")
     db = get_db()
     video_id = payload.video_id.strip()
     _require_completed_video_for_text_overlay(db, video_id)
@@ -2232,6 +2354,8 @@ async def enqueue_text_overlay(payload: TextOverlayEnqueueRequest) -> JSONRespon
 
 @app.get("/text-overlay-jobs")
 def list_text_overlay_jobs() -> List[Dict[str, Any]]:
+    if DEMO_SITE:
+        raise ReelError("UNSUPPORTED_CAPABILITY", "job listing is unavailable")
     db = get_db()
     docs = list(
         db[TEXT_OVERLAY_JOB_COLLECTION]
@@ -2310,6 +2434,8 @@ def download_text_overlay_video(video_id: str) -> FileResponse:
 
 @app.get("/videos/{video_id}/download")
 def download_video(video_id: str) -> FileResponse:
+    if DEMO_SITE:
+        raise ReelError("UNSUPPORTED_CAPABILITY", "output is unavailable")
     db = get_db()
     doc = db.videos.find_one({"video_id": video_id})
     if doc is None:
@@ -2398,6 +2524,7 @@ async def _enqueue_video_render(
     video_id: str,
     require_failed: bool = False,
 ) -> Dict[str, Any]:
+    _reels(db).require("render")
     video = db.videos.find_one({"video_id": video_id})
     if video is None:
         raise HTTPException(status_code=404, detail="video not found")
@@ -3716,13 +3843,16 @@ def delete_quotes(code: str) -> Dict[str, Any]:
 
 @app.post('/wizard/generate', status_code=202)
 async def generate_wizard_video(payload: WizardGenerate, idempotency_key: str = Header(..., alias='Idempotency-Key')) -> Dict[str, Any]:
+    _reels().require("render")
+    if payload.noise_reduction:
+        _reels().require("noise_reduction")
     import hashlib
     if not re.fullmatch(r'[A-Za-z0-9_-]{16,100}', idempotency_key):
         raise HTTPException(status_code=400, detail='Invalid idempotency key')
     db = get_db()
     snapshot = payload.model_dump() if hasattr(payload, 'model_dump') else payload.dict()
     fingerprint = hashlib.sha256(json.dumps(snapshot, sort_keys=True).encode()).hexdigest()
-    existing = db.videos.find_one({'wizard_idempotency_key': idempotency_key})
+    existing = db.videos.find_one({'wizard_idempotency_key': idempotency_key, 'principal_id': INSTALLATION_PRINCIPAL.principal_id})
     if existing:
         if existing.get('wizard_fingerprint') != fingerprint:
             raise HTTPException(status_code=409, detail='Idempotency key already used for another configuration')
@@ -3751,11 +3881,12 @@ async def generate_wizard_video(payload: WizardGenerate, idempotency_key: str = 
         raise HTTPException(status_code=400, detail=str(exc)) from exc
     video_id = uuid4().hex
     now = datetime.utcnow()
-    doc = {'video_id': video_id, 'video_title': snapshot['hookTitle']['text'][:120], 'creation_time': now, 'modification_time': now, 'status': 'queued', 'stage': 'queued', 'wizard_job': True, 'wizard_config': snapshot, 'wizard_idempotency_key': idempotency_key, 'wizard_fingerprint': fingerprint, 'attempt_count': 0, 'output_file_location': None, 'error_reason': None}
+    doc = {'video_id': video_id, 'principal_id': INSTALLATION_PRINCIPAL.principal_id, 'video_title': snapshot['hookTitle']['text'][:120], 'creation_time': now, 'modification_time': now, 'status': 'queued', 'stage': 'queued', 'wizard_job': True, 'wizard_config': snapshot, 'wizard_idempotency_key': idempotency_key, 'wizard_fingerprint': fingerprint, 'attempt_count': 0, 'output_file_location': None, 'error_reason': None}
     try:
         db.videos.insert_one(doc)
     except DuplicateKeyError:
-        existing = db.videos.find_one({'wizard_idempotency_key': idempotency_key})
+        existing = db.videos.find_one({'wizard_idempotency_key': idempotency_key, 'principal_id': INSTALLATION_PRINCIPAL.principal_id})
+
         if existing and existing.get('wizard_fingerprint') == fingerprint:
             return {'job_id': existing['video_id'], 'status': existing['status'], 'videos_url': f"/videos?job={existing['video_id']}"}
         raise HTTPException(status_code=409, detail='Idempotency key conflict')
@@ -3776,6 +3907,7 @@ async def generate_wizard_video(payload: WizardGenerate, idempotency_key: str = 
 
 @app.post('/wizard/jobs/{video_id}/retry', status_code=202)
 async def retry_wizard_video(video_id: str) -> Dict[str, Any]:
+    _reels().require("render")
     db = get_db()
     doc = db.videos.find_one_and_update({'video_id': video_id, 'wizard_job': True, 'status': 'failed'}, {'$set': {'status': 'queued', 'stage': 'queued', 'error_reason': None, 'modification_time': datetime.utcnow()}})
     if not doc:
@@ -3796,6 +3928,8 @@ async def retry_wizard_video(video_id: str) -> Dict[str, Any]:
 
 @app.get('/videos/{video_id}/view')
 def view_video(video_id: str) -> FileResponse:
+    if DEMO_SITE:
+        raise ReelError("UNSUPPORTED_CAPABILITY", "output is unavailable")
     db = get_db()
     doc = db.videos.find_one({'video_id': video_id})
     if not doc:
@@ -3806,3 +3940,16 @@ def view_video(video_id: str) -> FileResponse:
     if not path.is_file():
         raise HTTPException(status_code=404, detail='output file not found')
     return FileResponse(path, media_type='video/mp4', headers={'Content-Disposition': 'inline'})
+
+
+@app.get("/outputs/{filename}")
+def legacy_output(filename: str) -> FileResponse:
+    if DEMO_SITE:
+        raise ReelError("UNSUPPORTED_CAPABILITY", "output is unavailable")
+    if not re.fullmatch(r"[A-Za-z0-9_.-]+\.mp4", filename):
+        raise HTTPException(status_code=404, detail="output not found")
+    root = Path(os.getenv("OUTPUT_FILES_LOCATION", "./outputs")).resolve()
+    path = (root / filename).resolve()
+    if path.parent != root or not path.is_file():
+        raise HTTPException(status_code=404, detail="output not found")
+    return FileResponse(path, media_type="video/mp4")

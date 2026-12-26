@@ -58,6 +58,7 @@ services:
       NODE_ENV: production
       PORT: "3000"
       NEXT_PUBLIC_API_BASE_URL: /api
+      API_BACKEND_URL: http://api:8000
     expose:
       - "3000"
     depends_on:

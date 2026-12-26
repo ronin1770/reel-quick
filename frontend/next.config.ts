@@ -10,6 +10,11 @@ const nextConfig: NextConfig = {
   async redirects() {
     return [
       {
+        source: "/create_video",
+        destination: "/post-wizard",
+        permanent: false,
+      },
+      {
         source: "/voice_cloner",
         destination: "/voice-cloner",
         permanent: false,

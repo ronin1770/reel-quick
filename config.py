@@ -8,6 +8,15 @@ from dotenv import find_dotenv, load_dotenv
 
 load_dotenv(find_dotenv())
 
+def parse_demo_site(value: str | None) -> bool:
+    if value is None:
+        return False
+    if value not in {"0", "1"}:
+        raise ValueError("DEMO_SITE must be 0 or 1")
+    return value == "1"
+
+DEMO_SITE = parse_demo_site(os.getenv("DEMO_SITE"))
+
 OUTPUT_FOLDER = os.getenv("OUTPUT_FILES_LOCATION") or "./outputs"
 INPUT_FOLDER = os.getenv("INPUT_FILES_LOCATION", "")
 

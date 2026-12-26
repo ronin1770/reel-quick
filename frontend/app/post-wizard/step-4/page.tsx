@@ -5,6 +5,7 @@ import { useRouter } from "next/navigation";
 import { useRef, useState } from "react";
 import { usePostCreationWizard } from "@/components/postCreationWizard/PostCreationWizardContext";
 import { validateConfig, trimConfig } from "@/components/postCreationWizard/config";
+import { useReelCapabilities } from "@/components/postCreationWizard/useReelCapabilities";
 
 type ApiFieldError = { loc?: (string | number)[]; msg?: string };
 
@@ -24,6 +25,7 @@ function submissionError(detail: unknown): string {
 }
 
 export default function PostCreationWizardStep4() {
+  const capabilities = useReelCapabilities();
   const router = useRouter();
   const { config, videoAsset, timings, duration } = usePostCreationWizard();
   const busy = useRef(false);
@@ -31,6 +33,7 @@ export default function PostCreationWizardStep4() {
   const [noiseReduction, setNoiseReduction] = useState(false);
   const [error, setError] = useState("");
   const submit = async () => {
+    if (!capabilities?.features.render) return;
     if (busy.current) return;
     setError("");
     if (!videoAsset || !timings || !duration) return setError("Upload a video and wait for its duration to load in Step 2.");
@@ -66,11 +69,13 @@ export default function PostCreationWizardStep4() {
   return <div className="mx-auto w-full max-w-6xl">
     <p className="text-sm font-semibold uppercase tracking-[0.25em] text-soft">Post Creation Wizard · Step 4</p>
     <h1 className="mt-2 font-display text-3xl font-semibold sm:text-4xl">Generate and Export</h1>
+    {capabilities?.demo_site && <p role="status" className="mt-2">Demo Mode · Rendering and noise reduction are unavailable. You can explore the wizard and sample preview.</p>}
+    {!capabilities && <p role="status" className="mt-2">Rendering availability is being checked.</p>}
     <section className="neon-panel mt-6 rounded-3xl p-7">
       <p className="text-muted">Your video will process in the background. Follow its progress on the Videos page.</p>
-      <label className="mt-5 flex items-center gap-2"><input type="checkbox" checked={noiseReduction} onChange={event => setNoiseReduction(event.target.checked)} /> Reduce audio noise with DeepFilterNet</label>
+      <label className="mt-5 flex items-center gap-2"><input type="checkbox" disabled={!capabilities?.features.noise_reduction} checked={noiseReduction} onChange={event => setNoiseReduction(event.target.checked)} /> Reduce audio noise with DeepFilterNet</label>
       {error && <p role="alert" className="mt-4 whitespace-pre-line text-status-error">{error}</p>}
-      <button type="button" onClick={submit} disabled={submitting} className="neon-button neon-button-primary mt-5">{submitting ? "Submitting…" : "Generate Video"}</button>
+      <button type="button" onClick={submit} disabled={submitting || !capabilities?.features.render} className="neon-button neon-button-primary mt-5">{submitting ? "Submitting…" : "Generate Video"}</button>
     </section>
     <nav aria-label="Wizard steps" className="mt-6"><Link href="/post-wizard/step-3" className="neon-button neon-button-ghost">Back to Review</Link></nav>
   </div>;

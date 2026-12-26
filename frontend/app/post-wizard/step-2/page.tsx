@@ -4,6 +4,7 @@ import Link from "next/link";
 import { useRef, useState, type CSSProperties, type PointerEvent } from "react";
 import type { TextKey, TextStyle } from "@/components/postCreationWizard/config";
 import { usePostCreationWizard, defaultWizardTimings, type WizardVideoAsset } from "@/components/postCreationWizard/PostCreationWizardContext";
+import { useReelCapabilities } from "@/components/postCreationWizard/useReelCapabilities";
 
 const MAX_BYTES = 1_000_000_000;
 const VIDEO_TYPES = ["video/mp4", "video/webm", "video/quicktime"];
@@ -20,6 +21,8 @@ function PreviewText({ value, label }: { value: TextStyle; label: string }) {
 }
 
 export default function PostCreationWizardStep2() {
+  const capabilities = useReelCapabilities();
+  const demo = capabilities?.demo_site === true;
   const { config, setConfig, videoAsset, setVideoAsset, timings, setTimings, duration, setDuration } = usePostCreationWizard();
   const [file, setFile] = useState<File | null>(null);
   const [progress, setProgress] = useState<number | null>(null);
@@ -35,6 +38,7 @@ export default function PostCreationWizardStep2() {
   };
 
   const selectFile = (candidate: File | null) => {
+    if (!capabilities?.features.upload) return;
     setError("");
     setFile(null);
     if (!candidate) return;
@@ -45,6 +49,7 @@ export default function PostCreationWizardStep2() {
   };
 
   const upload = () => {
+    if (!capabilities?.features.upload) return;
     if (!file || uploading) return;
     const xhr = new XMLHttpRequest();
     setUploading(true);
@@ -79,13 +84,16 @@ export default function PostCreationWizardStep2() {
     <div className="mx-auto w-full max-w-6xl">
       <p className="text-sm font-semibold uppercase tracking-[0.25em] text-soft">Post Creation Wizard · Step 2</p>
       <h1 className="mt-2 font-display text-3xl font-semibold">Video upload</h1>
+      {demo && <p role="status" className="mt-2">Demo Mode · Preview the sample video and edit text. Uploads are unavailable.</p>}
+      {!capabilities && <p role="status" className="mt-2">Upload availability is being checked.</p>}
+      {demo && <video aria-label="Demo portrait video preview" controls preload="metadata" src="/demo-portrait.mp4" className="mx-auto mt-4 aspect-[9/16] w-full max-w-[360px]" />}
       <section className="neon-panel mt-6 rounded-3xl p-7">
         <label htmlFor="wizard-video-file" className="mb-3 block font-semibold">Select video to upload (max 1,000 MB)</label>
-        <input id="wizard-video-file" type="file" accept="video/mp4,video/webm,video/quicktime,.mp4,.webm,.mov" disabled={uploading} onChange={(event) => selectFile(event.target.files?.[0] ?? null)} className="neon-input" />
+        <input id="wizard-video-file" type="file" accept="video/mp4,video/webm,video/quicktime,.mp4,.webm,.mov" disabled={uploading || !capabilities?.features.upload} onChange={(event) => selectFile(event.target.files?.[0] ?? null)} className="neon-input" />
         {file && <p className="mt-3 text-sm">{file.name} · {(file.size / 1_000_000).toFixed(1)} MB</p>}
         {error && <p role="alert" className="mt-3 text-sm" style={{ color: "var(--error-text)" }}>{error}</p>}
         {uploading && <p role="status" className="mt-3 text-sm">Uploading: {progress ?? 0}%</p>}
-        <button type="button" onClick={upload} disabled={!file || uploading} className="neon-button neon-button-primary mt-4">{videoAsset ? "Replace video" : "Upload"}</button>
+        <button type="button" onClick={upload} disabled={!file || uploading || !capabilities?.features.upload} className="neon-button neon-button-primary mt-4">{videoAsset ? "Replace video" : "Upload"}</button>
       </section>
       {videoAsset && <section className="neon-panel mt-6 rounded-3xl p-7">
         <h2 className="font-display text-xl font-semibold">Preview</h2>
@@ -138,7 +146,7 @@ export default function PostCreationWizardStep2() {
           </div>
         </section>
       )}
-      <div className="mt-6 flex justify-between"><Link href="/post-wizard" className="neon-button neon-button-ghost">Back</Link>{videoAsset && duration && timings && <Link href="/post-wizard/step-3" className="neon-button neon-button-primary">Continue</Link>}</div>
+      <div className="mt-6 flex justify-between"><Link href="/post-wizard" className="neon-button neon-button-ghost">Back</Link>{((videoAsset && duration && timings) || demo) && <Link href="/post-wizard/step-3" className="neon-button neon-button-primary">Continue</Link>}</div>
     </div>
   );
 }

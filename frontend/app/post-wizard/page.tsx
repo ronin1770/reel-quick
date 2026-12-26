@@ -5,6 +5,7 @@ import { useRouter } from "next/navigation";
 import TextStyleSection from "@/components/postCreationWizard/TextStyleSection";
 import { usePostCreationWizard } from "@/components/postCreationWizard/PostCreationWizardContext";
 import { trimConfig, validateConfig, type TextKey, type ValidationErrors } from "@/components/postCreationWizard/config";
+import { useReelCapabilities } from "@/components/postCreationWizard/useReelCapabilities";
 
 const sections: { key: TextKey; label: string }[] = [
   { key: "hookTitle", label: "Hook Title" },
@@ -13,6 +14,7 @@ const sections: { key: TextKey; label: string }[] = [
 ];
 
 export default function PostCreationWizardStep1() {
+  const capabilities = useReelCapabilities();
   const router = useRouter();
   const { config, setConfig } = usePostCreationWizard();
   const [errors, setErrors] = useState<ValidationErrors>({});
@@ -45,6 +47,7 @@ export default function PostCreationWizardStep1() {
       <div className="mb-8">
         <p className="text-sm font-semibold uppercase tracking-[0.25em] text-soft">Post Creation Wizard · Step 1</p>
         <h1 className="mt-2 font-display text-3xl font-semibold sm:text-4xl">On-screen text</h1>
+        {capabilities?.demo_site && <span className="neon-chip mt-2">Demo Mode</span>}
         <p className="mt-2 text-muted">Set the text and style for your reel.</p>
       </div>
       <form onSubmit={next} noValidate className="space-y-5">

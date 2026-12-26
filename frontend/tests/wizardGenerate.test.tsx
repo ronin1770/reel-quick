@@ -9,6 +9,7 @@ config.hookTitle.text = "My hook";
 vi.mock("next/navigation", () => ({ useRouter: () => ({ push }) }));
 vi.mock("next/link", () => ({ default: ({ href, children }: { href: string; children: React.ReactNode }) => <a href={href}>{children}</a> }));
 vi.mock("../components/postCreationWizard/PostCreationWizardContext", () => ({ usePostCreationWizard: () => ({ config, videoAsset: { asset_id: "a".repeat(32) }, duration: 10, timings: { hookTitle: { start: 0, end: 2 }, hookDescription: { start: 2, end: 8 }, watermark: { start: 8, end: 10 } } }) }));
+vi.mock("../components/postCreationWizard/useReelCapabilities", () => ({ useReelCapabilities: () => ({ demo_site: false, features: { upload: true, render: true, noise_reduction: true, mcp: false } }) }));
 
 describe("wizard generation", () => {
   beforeEach(() => { push.mockClear(); sessionStorage.clear(); localStorage.clear(); });

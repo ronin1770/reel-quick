@@ -98,6 +98,9 @@ const fileNameFromPath = (value: string) => {
 };
 
 export default function VideoList() {
+  const [demoUnavailable, setDemoUnavailable] = useState<boolean | null>(null);
+  const [capabilityError, setCapabilityError] = useState(false);
+  useEffect(() => { fetch("/api/reel-capabilities", { cache: "no-store" }).then(r => { if (!r.ok) throw new Error("Unavailable"); return r.json(); }).then(c => setDemoUnavailable(Boolean(c.demo_site))).catch(() => { setCapabilityError(true); setDemoUnavailable(true); }); }, []);
   const [selectedJob, setSelectedJob] = useState<string | null>(null);
   useEffect(() => { setSelectedJob(new URLSearchParams(window.location.search).get("job")); }, []);
   const [videos, setVideos] = useState<VideoRecord[]>([]);
@@ -167,8 +170,8 @@ export default function VideoList() {
     }
   }, []);
 
-  useEffect(() => { fetchVideos(); }, [fetchVideos]);
-  useEffect(() => { if (!videos.some(video => ["queued", "pending", "processing"].includes(normalizeStatus(video.status)))) return; const timer = window.setInterval(fetchVideos, 3000); return () => window.clearInterval(timer); }, [videos, fetchVideos]);
+  useEffect(() => { if (demoUnavailable === false) fetchVideos(); }, [demoUnavailable, fetchVideos]);
+  useEffect(() => { if (demoUnavailable !== false || !videos.some(video => ["queued", "pending", "processing"].includes(normalizeStatus(video.status)))) return; const timer = window.setInterval(fetchVideos, 3000); return () => clearInterval(timer); }, [demoUnavailable, videos, fetchVideos]);
 
   const handleRetry = useCallback(
     async (videoId: string) => {
@@ -264,6 +267,7 @@ export default function VideoList() {
 
   return (
     <div className="mx-auto flex w-full max-w-6xl flex-col gap-10">
+      {demoUnavailable && <p role="status">{capabilityError ? "Video availability could not be checked." : "Demo Mode · Private video records and retries are unavailable."}</p>}
       <section className="neon-panel rounded-3xl p-6 md:p-8">
         <div className="flex flex-col gap-6 lg:flex-row lg:items-center lg:justify-between">
           <div className="space-y-3">
@@ -414,7 +418,7 @@ export default function VideoList() {
                             className="theme-link disabled:cursor-not-allowed disabled:opacity-60"
                             type="button"
                             onClick={() => handleRetry(video.video_id)}
-                            disabled={Boolean(retrying[video.video_id])}
+                            disabled={demoUnavailable || Boolean(retrying[video.video_id])}
                           >
                             {retrying[video.video_id] ? "Retrying..." : "Retry"}
                           </button>
