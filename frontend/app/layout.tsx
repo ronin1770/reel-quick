@@ -61,12 +61,6 @@ export default function RootLayout({
               <AppNavigation />
               <div className="app-header__actions">
                 <ThemeSelector />
-                <Link
-                  className="neon-button neon-button-primary"
-                  href="/create_video"
-                >
-                  Create Video
-                </Link>
               </div>
             </div>
           </header>

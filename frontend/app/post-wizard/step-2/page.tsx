@@ -104,8 +104,40 @@ export default function PostCreationWizardStep2() {
         </div>
         <p className="mt-3 text-center text-xs text-muted">Drag text up or down to position it. Final timing is set below.</p>
       </section>}
-      {videoAsset && duration && timings && <section className="neon-panel mt-6 rounded-3xl p-7"><h2 className="font-display text-xl">Text timing (seconds)</h2>{([ ["hookTitle", "Hook"], ["hookDescription", "Main Text"], ["watermark", "CTA"] ] as const).map(([key, label]) => <div key={key} className="mt-3 flex items-center gap-3"><span className="w-24">{label}</span>{(["start", "end"] as const).map(bound => <label key={bound}>{bound}<input className="neon-input ml-2 w-24" type="number" min="0" max={duration} step="0.01" value={timings[key][bound]} onChange={event => setTimings({ ...timings, [key]: { ...timings[key], [bound]: Number(event.target.value) } })} /></label>)}</div>)}<p className="mt-2 text-xs text-muted">Video duration: {duration.toFixed(2)} seconds. Layers may overlap.</p></section>}
-      {videoAsset && <section className="neon-panel mt-6 rounded-3xl p-7"><h2 className="font-display text-xl">Vertical position</h2><p className="mt-1 text-xs text-muted">Drag text on the video, use arrow keys, or set a percentage below.</p>{([ ["hookTitle", "Hook"], ["hookDescription", "Main Text"], ["watermark", "CTA"] ] as const).map(([key, label]) => <label key={key} className="mt-3 flex items-center gap-3">{label}<input className="neon-input w-24" type="number" min={0} max={100} step={1} value={config[key].yPercent} onChange={event => setConfig({ ...config, [key]: { ...config[key], yPercent: Number(event.target.value) } })} /><span>% from top</span></label>)}</section>}
+      {videoAsset && duration && timings && (
+        <section className="neon-panel mt-6 rounded-3xl p-7">
+          <h2 className="font-display text-xl">Text timing (seconds)</h2>
+          <div className="mt-4 space-y-4">
+            {([ ["hookTitle", "Hook"], ["hookDescription", "Main Text"], ["watermark", "CTA"] ] as const).map(([key, label]) => (
+              <div key={key} className="grid grid-cols-[6rem_minmax(0,1fr)_minmax(0,1fr)] items-end gap-3 sm:grid-cols-[6rem_11rem_11rem]">
+                <span className="pb-3">{label}</span>
+                {(["start", "end"] as const).map(bound => (
+                  <label key={bound} className="block min-w-0">
+                    <span className="mb-1 block capitalize">{bound}</span>
+                    <input className="neon-input" type="number" min="0" max={duration} step="0.01" value={timings[key][bound]} onChange={event => setTimings({ ...timings, [key]: { ...timings[key], [bound]: Number(event.target.value) } })} />
+                  </label>
+                ))}
+              </div>
+            ))}
+          </div>
+          <p className="mt-3 text-xs text-muted">Video duration: {duration.toFixed(2)} seconds. Layers may overlap.</p>
+        </section>
+      )}
+      {videoAsset && (
+        <section className="neon-panel mt-6 rounded-3xl p-7">
+          <h2 className="font-display text-xl">Vertical position</h2>
+          <p className="mt-1 text-xs text-muted">Drag text on the video, use arrow keys, or set a percentage below.</p>
+          <div className="mt-4 space-y-3">
+            {([ ["hookTitle", "Hook"], ["hookDescription", "Main Text"], ["watermark", "CTA"] ] as const).map(([key, label]) => (
+              <label key={key} className="grid grid-cols-[6rem_minmax(0,11rem)_auto] items-center gap-3">
+                <span>{label}</span>
+                <input className="neon-input min-w-0" type="number" min={0} max={100} step={1} value={config[key].yPercent} onChange={event => setConfig({ ...config, [key]: { ...config[key], yPercent: Number(event.target.value) } })} />
+                <span>% from top</span>
+              </label>
+            ))}
+          </div>
+        </section>
+      )}
       <div className="mt-6 flex justify-between"><Link href="/post-wizard" className="neon-button neon-button-ghost">Back</Link>{videoAsset && duration && timings && <Link href="/post-wizard/step-3" className="neon-button neon-button-primary">Continue</Link>}</div>
     </div>
   );

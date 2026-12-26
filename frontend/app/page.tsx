@@ -17,9 +17,6 @@ export default function Home() {
             </p>
           </div>
           <div className="flex flex-wrap gap-4">
-            <Link className="neon-button neon-button-primary" href="/create_video">
-              Create Video
-            </Link>
             <Link className="neon-button neon-button-ghost" href="/videos">
               View Videos
             </Link>

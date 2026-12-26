@@ -18,6 +18,12 @@ def payload(duration=2):
 
 
 class WizardRenderTests(unittest.TestCase):
+    def test_preview_font_size_scales_to_video_width(self):
+        from backend.workers.wizard_render import _render_font_size
+        self.assertEqual(_render_font_size(64, 1080), 192)
+        self.assertEqual(_render_font_size(32, 720), 64)
+        self.assertEqual(_render_font_size(24, 360), 24)
+
     def test_font_and_vertical_position_bounds(self):
         data = payload()
         data.hookTitle.fontSize = 8

@@ -16,6 +16,12 @@ from backend.objects.text_overlayer import TextOverlayer
 
 OUTPUT_ROOT = Path(os.getenv('OUTPUT_FILES_LOCATION', './outputs'))
 UPLOAD_ROOT = os.getenv('UPLOAD_FILES_LOCATION', './uploads')
+WIZARD_PREVIEW_WIDTH = 360
+
+
+def _render_font_size(preview_font_size: int, video_width: int) -> int:
+    """Convert CSS pixels in the wizard preview to source-video pixels."""
+    return max(1, round(preview_font_size * video_width / WIZARD_PREVIEW_WIDTH))
 
 
 def _has_display_rotation(info: dict) -> bool:
@@ -64,11 +70,15 @@ def _process_wizard_video(ctx, video_id: str) -> bool:
             temporary.append(oriented)
             subprocess.run(['ffmpeg', '-y', '-nostdin', '-v', 'error', '-i', str(current), '-map', '0:v:0', '-map', '0:a?', '-c:v', 'libx264', '-c:a', 'aac', '-metadata:s:v:0', 'rotate=0', '-movflags', '+faststart', str(oriented)], check=True, timeout=3600)
             current = oriented
+        video_stream = next((stream for stream in probe(current).get('streams', []) if stream.get('codec_type') == 'video'), None)
+        if not video_stream or not video_stream.get('width'):
+            raise ValueError('Source video dimensions are unavailable')
+        video_width = int(video_stream['width'])
         layers = []
         for key in ('hookTitle', 'hookDescription', 'watermark'):
             item = config[key]
             if item['text'].strip():
-                layers.append({'overlay_id': key, 'text': item['text'], 'start_time': item['start'], 'end_time': item['end'], 'position': {'preset': 'vertical_percent', 'y': item['yPercent']}, 'style': {'font_family': item['fontFamily'], 'font_size': item['fontSize'], 'text_color': item['fontColor']}})
+                layers.append({'overlay_id': key, 'text': item['text'], 'start_time': item['start'], 'end_time': item['end'], 'position': {'preset': 'vertical_percent', 'y': item['yPercent']}, 'style': {'font_family': item['fontFamily'], 'font_size': _render_font_size(item['fontSize'], video_width), 'text_color': item['fontColor']}})
         partial = OUTPUT_ROOT / f'{video_id}.partial.mp4'
         temporary.append(partial)
         _stage(db, video_id, 'rendering_overlays' if layers else 'encoding')

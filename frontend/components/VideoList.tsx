@@ -292,8 +292,8 @@ export default function VideoList() {
           >
             {isLoading ? "Refreshing..." : "Refresh"}
           </button>
-          <Link className="neon-button neon-button-primary" href="/create_video">
-            Create Video
+          <Link className="neon-button neon-button-primary" href="/post-wizard">
+            Post Wizard
           </Link>
         </div>
         {error && <div className="alert alert-error mt-4">{error}</div>}
@@ -332,7 +332,6 @@ export default function VideoList() {
                   <th className="py-3 pr-6">Size</th>
                   <th className="py-3 pr-6">Updated</th>
                   <th className="py-3 pr-6">Output / Error</th>
-                  <th className="py-3 pr-6">Text Overlay</th>
                   <th className="py-3 pr-6">Retry</th>
                   <th className="py-3">Delete</th>
                 </tr>
@@ -408,16 +407,6 @@ export default function VideoList() {
                         ) : (
                           "—"
                         )}
-                      </td>
-                      <td className="py-4 pr-6 align-top text-xs">
-                        <Link
-                          className="theme-link"
-                          href={`/create-text-overlay/${encodeURIComponent(
-                            video.video_id
-                          )}`}
-                        >
-                          {isOverlayDone ? "Edit" : overlayMeta ? "Open" : "Create"}
-                        </Link>
                       </td>
                       <td className="py-4 pr-6 align-top text-xs">
                         {normalizeStatus(video.status) === "failed" ? (
